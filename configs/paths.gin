@@ -1,0 +1,6 @@
+# Paths of the data and the results. Adapt them if they are not in dataset/, tfrecords/ and runs/.
+# Relative paths are relative to the root of the repository.
+
+dataset_dir = 'dataset/'            # raw dataset: <dataset_dir>/<location>/<recording>.npy (only needed to create the TFRecords)
+tfrecord_folder = 'tfrecords/'      # folder with train/val/test.tfrecord and metadata.json
+output_dir = 'runs/'                # one subdirectory per run; dummy runs are stored in <output_dir>_dummy

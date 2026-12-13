@@ -1,0 +1,10 @@
+# Direct dependencies, tested with Python 3.9. requirements.lock has the exact versions of all packages.
+gin-config
+matplotlib
+numpy
+scipy
+
+# Linux with GPU support; use "tensorflow==2.19.*" instead on systems without an NVIDIA GPU
+tensorflow[and-cuda]==2.19.*
+# Keras 2, the code sets TF_USE_LEGACY_KERAS=1. The version must match the TensorFlow version.
+tf-keras==2.19.*

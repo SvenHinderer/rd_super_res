@@ -1,0 +1,20 @@
+# Quick test of the whole pipeline (--dummy): tiny model, few examples, two epochs.
+# Parsed after config.gin and before the bindings of the run.
+
+Trainer.epochs = 2
+batch_sizes = {'train': 8, 'val': 8, 'test': 8}
+load_datasets.max_examples = {'train': 32, 'val': 16, 'test': 32}
+load_datasets.num_train_eval_examples = 16
+
+SwinIR.embed_dim = 16
+SwinIR.depths = [2, 2]
+SwinIR.num_heads = 1
+UNet.base_filters = 4
+
+Evaluator.num_examples = 8
+
+# resolution test (scripts/run.sh --resolution --dummy): few maps, one SNR, the separations of the example figures
+ResolutionEvaluator.num_maps = 4
+ResolutionEvaluator.snr_levels_db = [20.0]
+ResolutionEvaluator.separations = [1.0, 1.5, 2.0]
+ResolutionEvaluator.num_example_maps = 2

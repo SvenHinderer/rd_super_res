@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the paper. If you use the dataset, please cite the paper and the dataset (see README.md)."
+license: MIT
+title: "Super-Resolution of Range-Doppler Maps: A Case Study with Chirp-Sequence Radar and Transformer"
+authors:
+  - family-names: Hinderer
+    given-names: Sven
+  - family-names: Riese
+    given-names: Jonathan
+  - family-names: Yin
+    given-names: Zheming
+  - family-names: Yang
+    given-names: Bin
+preferred-citation:
+  type: article
+  title: "Super-Resolution of Range-Doppler Maps: A Case Study with Chirp-Sequence Radar and Transformer"
+  authors:
+    - family-names: Hinderer
+      given-names: Sven
+    - family-names: Riese
+      given-names: Jonathan
+    - family-names: Yin
+      given-names: Zheming
+    - family-names: Yang
+      given-names: Bin
+  year: 2026
+  identifiers:
+    - type: other
+      value: "arXiv:2608.27354"

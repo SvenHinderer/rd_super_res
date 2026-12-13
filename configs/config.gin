@@ -1,0 +1,162 @@
+# Default configuration: the reference model R0 (DPSWIN, W = 64, zero-padding, log10 compression, RMSE loss,
+# one input frame). The runs of experiments.py are changes to it; single values can be overridden with
+#   python main.py --run_name <name> --gin_bind "name = value"
+
+include 'configs/paths.gin'
+
+# Macros
+# ==============================================================================
+model_name = 'SwinIR+DualPath'  # 'SwinIR+DualPath' (DPSWIN), 'SwinIR+2DWin' (2D SWIN), 'UNet', 'ResNet', 'Interpolation', 'Identity', 'L1'
+num_input_frames = 1            # number of low-resolution frames at the input of the model (the most recent ones): 1 ... 8
+sampling_rate = 2               # super-resolution factor in range and Doppler: 2 or 4 (4: the low-resolution frames of
+                                # the TFRecord files are reduced further when they are loaded)
+num_chirps = 64                 # number of chirps of a high-resolution frame
+batch_sizes = {'train': 32, 'val': 32, 'test': 32}
+zero_padding = True             # True: zero-pad the low-resolution signal before the FFTs to the high-resolution size
+                                # False: low-resolution map is smaller, the model has to upsample (upsampling_type = 'shuffle')
+upsampling_type = 'no_upsampling'  # upsampling inside SwinIR: 'no_upsampling' (with zero_padding) or 'shuffle'
+min_range_m = 0.22              # shorter ranges (range bins 1-5, antenna coupling) are excluded from all losses and metrics;
+                                # the DC range bin is always dropped (utils/range_doppler.py)
+compression_type = 'log10'      # magnitude compression: 'log10', 'power_law' or None (linear)
+phase_input = False             # True: the cosine and the sine of the phase of each input frame as further input channels
+                                # (the input of the learned models; the targets and the metrics use the magnitudes only)
+baseline_gain = 1.0             # factor on the linear magnitudes of the non-learned models. 'Identity', 'Interpolation':
+                                # the FFTs are not normalized, so a low-res. map lies below the high-res. map by the
+                                # factor sampling_rate (noise, clutter) or sampling_rate^2 (peaks of point targets).
+                                # 'L1': only the noise is lower, by 1.114 (factor 4: 1.743), see
+                                # noise_level_gain in models/classical.py. 1.0: map unchanged
+
+
+# Run
+# ==============================================================================
+experiment.model_name = %model_name
+experiment.seed = None                    # integer for reproducible runs (set by experiments.py), None: random
+experiment.ckpt_type = 'checkpoint_best'  # evaluated checkpoint: 'checkpoint_best' (lowest validation loss) or
+                                          # 'checkpoint_latest' (after the last epoch)
+
+
+# Training
+# ==============================================================================
+Trainer.epochs = 400
+Trainer.learning_rate = 7.5e-4        # of the Adam optimizer
+Trainer.lr_decay_rate = 0.98477       # learning rate of epoch e: learning_rate * lr_decay_rate^e
+Trainer.max_global_norm_grads = 0.5   # gradient clipping
+Trainer.accumulation_steps = 1        # sub-batches per batch to save GPU memory (same update); increased automatically
+                                      # if the GPU runs out of memory
+
+# training loss = sum of weight * loss, see losses.py; transform_data_back: False: on the compressed maps as
+# seen by the model, True: on linear-scale magnitudes
+# e.g. RMSE + CFAR loss:  loss_names = ['rmse', 'ca_cfar'], loss_weights = [0.5, 0.5], loss_transform_data_back = [False, True]
+# e.g. wLSD:              loss_names = ['weighted_lsd'],    loss_weights = [1.0],      loss_transform_data_back = [True]
+Trainer.loss_names = ['rmse']
+Trainer.loss_weights = [1.0]
+Trainer.loss_transform_data_back = [False]
+
+# additional metrics on the validation set after each epoch
+Trainer.val_metric_names = ['nmse_db', 'lsd']
+LossWrapper.min_range_m = %min_range_m
+
+
+# Models
+# ==============================================================================
+# SwinIR ('SwinIR+DualPath' and 'SwinIR+2DWin')
+SwinIR.depths = [4, 4]          # number of Swin transformer layers in each RSTB
+SwinIR.embed_dim = 96           # number of feature channels C
+SwinIR.window_size = 64         # attention window size W
+SwinIR.shift_windows = True     # shift the windows of every second layer of an axis by W / 2
+SwinIR.num_heads = 4
+SwinIR.mlp_ratio = 2
+SwinIR.patch_size = (1, 1)
+SwinIR.kernel_size = 3
+SwinIR.qkv_bias = True
+SwinIR.dropout_rate = 0.05
+SwinIR.drop_path_rate = 0.1     # stochastic depth: the rate increases linearly over the Swin transformer layers up to this
+                                # value. DPSWIN: the range half and the Doppler half of an RSTB use the same rates
+                                # (every second rate of that RSTB), so the largest rate of R0 is 0.086 (see SwinIR)
+SwinIR.softplus_output = False  # softplus at the output to enforce non-negative values (for linear or power-law compression)
+SwinIR.upsampling_ratio = %sampling_rate
+SwinIR.upsampling_type = %upsampling_type
+
+# UNet
+UNet.base_filters = 21          # number of filters of the first level, doubles with each level (21: 0.83 M parameters)
+UNet.depth = 3                  # number of down-/upsampling steps
+UNet.kernel_size = 3
+UNet.softplus_output = False
+
+# ResNet (models/resnet.py): the ResNet generator of the code of C. Jiang (PhD thesis, University of Stuttgart, 2025),
+# there with 16 filters, 9 residual blocks, instance normalization and tanh output
+ResNet.filters = 16              # filters of the first convolution (--ngf in Jiang's code), 4x in the residual blocks
+ResNet.num_blocks = 11           # residual blocks; 16 filters and 11 blocks: 0.86 M parameters (R0: 0.85 M)
+ResNet.output_activation = None  # linear output; Jiang's 'tanh' limits it to [-1, 1], the log10 magnitudes lie outside
+ResNet.instance_norm = False     # True: as in Jiang's model; it removes the level of the map (a constant in log10), which
+                                 # NMSE and LSD measure. False: no normalization, convolutions with biases instead
+
+# non-learned baselines
+interpolation_upsampling.method = 'bicubic'   # 'bicubic', 'bilinear', 'lanczos3', 'lanczos5' (models/baselines.py, resize_to_bins)
+interpolation_upsampling.gain = %baseline_gain
+IdentityModel.gain = %baseline_gain
+
+# classical bandwidth extrapolation ('L1', see models/classical.py)
+L1Extrapolation.alpha = 0.003             # lambda relative to lambda_max = 2 max |A^H y|, chosen on the validation set
+                                          # (factor 4: 0.03, see experiments.py)
+L1Extrapolation.iterations = 300          # FISTA iterations
+L1Extrapolation.gain = %baseline_gain
+
+
+# Dataset creation  (python main.py --create_tfrecords)
+# ==============================================================================
+DatasetCreator.base_dir = %dataset_dir
+DatasetCreator.tfrecord_folder = %tfrecord_folder
+DatasetCreator.train_types = ['bibliothek_universitaet', 'gehweg_eberhardtstrasse', 'gehweg_sued', 'klett_passage_2', 'koenigsbau_passagen', 'koenigstrasse_2', 'koenigstrasse_3', 'koenigstrasse_5', 'koenigstrasse_6', 'parkplatz_pwr9', 'personentunnel_hbf', 'pwr47', 's_bahn_station_uni', 'tuebinger_strasse_3', 'weindorf_2']
+DatasetCreator.val_types = ['koenigstrasse_4', 'personentunnel_hbf_2', 's_bahn_station_stadtmitte', 'u_bahn_station_rotebuehlplatz']
+DatasetCreator.test_types = ['klett_passage', 'marienstrasse', 'pwr9', 'tuebinger_strasse_2', 'weindorf_1']
+DatasetCreator.indoor_locations = ['bibliothek_universitaet', 'klett_passage_2', 'koenigsbau_passagen', 'personentunnel_hbf', 'pwr47', 's_bahn_station_uni', 'personentunnel_hbf_2', 's_bahn_station_stadtmitte', 'u_bahn_station_rotebuehlplatz', 'klett_passage', 'pwr9']
+DatasetCreator.num_frames = 8                 # stored low-resolution frames per example, a recording has 8 frames
+DatasetCreator.shift_window = 8               # step between the first frames of consecutive examples
+DatasetCreator.sampling_rate = %sampling_rate
+
+
+# Data pipeline
+# ==============================================================================
+DatasetLoader.tfrecord_folder = %tfrecord_folder
+load_datasets.batch_sizes = %batch_sizes
+load_datasets.num_input_frames = %num_input_frames
+load_datasets.sampling_rate = %sampling_rate
+load_datasets.zero_padding = %zero_padding
+load_datasets.shuffle_seed = 42               # seed for shuffling the training set
+load_datasets.caching = True                  # keep the range-Doppler maps in memory
+load_datasets.max_examples = None             # e.g. {'train': 32, 'val': 16, 'test': 32} for quick tests
+load_datasets.num_train_eval_examples = 512   # size of the training subset on which the loss is evaluated after each epoch
+rD_processing.whether_fftshift = True         # zero velocity in the center of the Doppler axis
+
+DataTransformer.compression_type = %compression_type
+DataTransformer.phase_input = %phase_input
+PowerLawCompression.exponent = 0.3
+
+
+# Losses for training
+# ==============================================================================
+# CFAR loss 'ca_cfar'
+CaCfarLoss.loss_type = 'mse'          # 'bce', 'mse' or 'kl_div'
+CaCfarLoss.variant = 3                # argument of the sigmoid: 1: P - T, 2: P / T - 1, 3: log(P / T)
+CaCfarLoss.k_sigmoid = 1.0            # steepness of the sigmoid
+CaCfarLoss.rate_fa = 1e-2             # false-alarm rate
+CaCfarLoss.guard_cells = (2, 2)       # width of the guard cell band (range, Doppler)
+CaCfarLoss.training_cells = (5, 5)    # width of the reference cell band (range, Doppler)
+CaCfarLoss.omit_sigmoid = False       # compare the sigmoid arguments instead of the masks (only 'mse')
+CaCfarLoss.pos_weight = None          # class balancing for 'bce': weight of the bins of the target class (hard CA-CFAR
+                                      # decision of the high-res. map), 'balanced' or None
+
+# weighted LSD loss 'weighted_lsd'
+WeightedLsdLoss.exponent_power_law = 0.3
+
+
+# Radar parameters (bin widths: axes of the maps, minimum range of the losses and metrics, resolution test)
+# ==============================================================================
+resolution_calculation.start_frequency_GHz = 59
+resolution_calculation.end_frequency_GHz = 63
+resolution_calculation.chirp_repetition_time_s = 0.000220
+resolution_calculation.num_chirps = %num_chirps
+
+
+include 'configs/eval.gin'

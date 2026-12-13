@@ -1,0 +1,14 @@
+__pycache__/
+/.venv/
+
+# data
+/dataset/
+/tfrecords/
+
+# runs, tables and figures (also runs_dummy/, runs_epochs<N>/, paper_dummy/, ...)
+/runs*/
+/paper*/
+/recordings/
+
+# SLURM log files
+/logs/

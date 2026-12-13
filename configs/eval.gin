@@ -1,0 +1,43 @@
+# Evaluation on the test set, the same for all runs. All metrics are computed on linear-scale magnitudes, see
+# losses.py and evaluation/detection.py.
+
+Evaluator.metric_names = ['nmse_db', 'lsd', 'wlsd', 'level_offset_db', 'iou_pfa_1e-2', 'iou_pfa_1e-3', 'rmse_lin']
+Evaluator.num_examples = 24           # number of test examples whose maps are saved for the figures
+Evaluator.evaluate_detection = True   # detection-oriented evaluation with CA-CFAR
+Evaluator.measure_cost = True         # parameters, floating-point operations, inference time and memory
+Evaluator.num_cost_examples = 100     # test examples (evenly spread) on which the inference time is measured
+
+# weighted LSD as metric (independent of the settings of the training loss 'weighted_lsd')
+WeightedLsdMetric.exponent_power_law = 0.3
+
+# intersection over union of the CA-CFAR detections
+CfarIou.guard_cells = (2, 2)
+CfarIou.training_cells = (5, 5)
+
+# detection-oriented evaluation
+DetectionEvaluator.rates_fa = [1e-3, 1e-4, 1e-5, 1e-6]    # design false-alarm rates
+DetectionEvaluator.guard_cells = (2, 2)
+DetectionEvaluator.training_cells = (5, 5)
+DetectionEvaluator.tolerance_bins = 1                      # maximum distance between corresponding detections
+DetectionEvaluator.snr_bin_edges_db = [9, 12, 15, 18, 21, 24, 27, 30, 35, 40]
+DetectionEvaluator.min_range_m = %min_range_m              # the CFAR runs on the map without the shorter ranges
+# region that is assumed to be free of targets, for the empirical false-alarm rate
+DetectionEvaluator.noise_region_range_min_m = 6.0
+DetectionEvaluator.noise_region_velocity_min_mps = 3.5
+
+# resolution test with injected point targets (python main.py --run_name <run> --resolution), see
+# evaluation/resolution.py
+ResolutionEvaluator.num_maps = 400                     # test examples that are used, evenly spread over the test set
+ResolutionEvaluator.snr_levels_db = [10, 15, 20, 30]   # peak SNR of each target in the high-res. map
+# target separations in low-res. resolution cells (sampling_rate high-res. bins)
+ResolutionEvaluator.separations = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0]
+ResolutionEvaluator.dip_db = 3.0                       # minimum dip between two resolved targets
+ResolutionEvaluator.tolerance_bins = 1.0               # maximum distance between a target and its maximum (high-res. bins)
+ResolutionEvaluator.min_rise_db = 1.0                  # a maximum counts only if it is more than this above the map without the targets
+ResolutionEvaluator.margin_zero_doppler_bins = 12      # targets are at least this number of high-res. Doppler bins from zero
+                                                       # velocity (clutter, spread by the motion of the hand-held radar)
+ResolutionEvaluator.guard_cells = (2, 2)               # CA-CFAR noise estimate for the SNR
+ResolutionEvaluator.training_cells = (5, 5)
+ResolutionEvaluator.noise_doppler_bins = 16            # SNR reference: median noise estimate of the range bin, at least
+                                                       # this number of Doppler bins away from the clutter ridge
+ResolutionEvaluator.sample_rate_hz = 2.56e6            # 1 / T_m, for the Doppler shift within a chirp
